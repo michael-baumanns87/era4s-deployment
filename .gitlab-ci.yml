@@ -60,7 +60,7 @@ update-image-and-deploy:
         chmod 700 "$ASKPASS"
         export GIT_ASKPASS="$ASKPASS"
         export GIT_TERMINAL_PROMPT=0
-        git remote set-url origin "https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+        git remote set-url origin "https://git:${DEPLOY_PUSH_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
         git -c credential.helper= push origin "HEAD:${CI_COMMIT_REF_NAME}"
       fi
 
