@@ -44,7 +44,8 @@ update-image-and-deploy:
         git commit -m "Deploy era4s image ${APP_IMAGE##*:}"
         : "${DEPLOY_PUSH_USERNAME:?Set DEPLOY_PUSH_USERNAME as a protected CI/CD variable}"
         : "${DEPLOY_PUSH_TOKEN:?Set DEPLOY_PUSH_TOKEN as a masked protected CI/CD variable}"
-
+        echo $DEPLOY_PUSH_USERNAME
+        
         # Keep credentials out of the remote URL and .git/config.
         ASKPASS="$(mktemp)"
         trap 'rm -f "$ASKPASS"' EXIT
