@@ -39,8 +39,9 @@ services:
       REDIS_URL: ${REDIS_URL:-}
       smaxUrl: "${smaxUrl:-https://development.smax-hosting.de}"
       tenantId: "${tenantId:-339943657}"
-      user: ${user:-}
-      password: ${password:-}
+      # SMAX login: the app reads user/password; in Portainer either these or SMAX_USER/SMAX_PASSWORD can be set.
+      user: ${user:-${SMAX_USER:-}}
+      password: ${password:-${SMAX_PASSWORD:-}}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       AI_COMPATIBLE_API_KEY: ${AI_COMPATIBLE_API_KEY:-}
