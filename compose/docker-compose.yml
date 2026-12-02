@@ -37,8 +37,8 @@ services:
       LOG_ERRORS_FOLDER: error
       LOG_COMBINED_FOLDER: all
       REDIS_URL: ${REDIS_URL:-}
-      smaxUrl: ${smaxUrl:-}
-      tenantId: ${tenantId:-}
+      smaxUrl: "${smaxUrl:-https://development.smax-hosting.de}"
+      tenantId: "${tenantId:-339943657}"
       user: ${user:-}
       password: ${password:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
