@@ -21,7 +21,14 @@ update-image-and-deploy:
         *[!A-Za-z0-9._:/-]*) echo "Invalid image reference characters" >&2; exit 1 ;;
       esac
 
-      export APP_IMAGE
+      # Optional, passed by the era4s pipeline: SMAX URL and default tenant become the
+      # Compose defaults. A value set in Portainer's stack environment still wins.
+      SMAX_URL="${SMAX_URL:-}"
+      SMAX_TENANT="${SMAX_TENANT:-}"
+      echo "SMAX URL:    ${SMAX_URL:-not passed (compose default unchanged)}"
+      echo "SMAX tenant: ${SMAX_TENANT:-not passed (compose default unchanged)}"
+
+      export APP_IMAGE SMAX_URL SMAX_TENANT
       python3 - <<'PY'
       import os
       import re
@@ -29,20 +36,40 @@ update-image-and-deploy:
 
       path = Path("compose/docker-compose.yml")
       text = path.read_text()
+
+      def replace_one(text, pattern, line, what):
+          regex = re.compile(pattern, re.M)
+          count = len(regex.findall(text))
+          if count != 1:
+              raise SystemExit(f"Expected exactly one {what} line, found {count}; refusing unsafe update")
+          return regex.sub(lambda _: line, text, count=1)
+
       # Match the era4s image line regardless of its current tag, so repeated deploys work.
-      pattern = re.compile(r"^    image: docker\.io/michaelbaumanns/era4s:[A-Za-z0-9._-]+$", re.M)
-      count = len(pattern.findall(text))
-      if count != 1:
-          raise SystemExit(f"Expected exactly one era4s image line, found {count}; refusing unsafe update")
-      new_image = "    image: " + os.environ["APP_IMAGE"]
-      path.write_text(pattern.sub(lambda _: new_image, text, count=1))
+      text = replace_one(text, r"^    image: docker\.io/michaelbaumanns/era4s:[A-Za-z0-9._-]+$",
+                         "    image: " + os.environ["APP_IMAGE"], "era4s image")
+
+      smax_url = os.environ.get("SMAX_URL", "")
+      if smax_url:
+          if not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?", smax_url):
+              raise SystemExit("Invalid SMAX_URL")
+          text = replace_one(text, r"^      smaxUrl: .*$",
+                             f'      smaxUrl: "${{smaxUrl:-{smax_url}}}"', "smaxUrl")
+
+      smax_tenant = os.environ.get("SMAX_TENANT", "")
+      if smax_tenant:
+          if not re.fullmatch(r"[A-Za-z0-9_-]+", smax_tenant):
+              raise SystemExit("Invalid SMAX_TENANT")
+          text = replace_one(text, r"^      tenantId: .*$",
+                             f'      tenantId: "${{tenantId:-{smax_tenant}}}"', "tenantId")
+
+      path.write_text(text)
       PY
 
       git config user.name "era4s deployment bot"
       git config user.email "era4s-deployment-bot@users.noreply.gitlab.com"
       git add compose/docker-compose.yml
       if git diff --cached --quiet; then
-        echo "Compose already references ${APP_IMAGE}; no commit needed."
+        echo "Compose already references ${APP_IMAGE} and the passed SMAX settings; no commit needed."
       else
         git commit -m "Deploy era4s image ${APP_IMAGE##*:}"
         : "${DEPLOY_PUSH_USERNAME:?Set DEPLOY_PUSH_USERNAME as a protected CI/CD variable}"

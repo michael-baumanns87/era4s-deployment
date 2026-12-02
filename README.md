@@ -28,8 +28,13 @@ deployed application version; no separate `APP_VERSION` variable is maintained.
 Create a **pipeline trigger token** in this deployment project. Store that
 token in the `era4s` GitLab project as the masked/protected CI/CD variable
 `ERA4S_DEPLOY_TRIGGER_TOKEN`. Also store the numeric deployment project ID
-as `ERA4S_DEPLOY_PROJECT_ID`. The application pipeline passes only
-`APP_IMAGE` (the immutable image reference) as a trigger-pipeline variable.
+as `ERA4S_DEPLOY_PROJECT_ID`. The application pipeline passes `APP_IMAGE`
+(the immutable image reference) and, if configured in the `era4s` project for
+the default branch, `SMAX_URL` and `SMAX_TENANT` (default tenant ID) as
+trigger-pipeline variables. These two non-secret values are written into the
+Compose file as defaults (`${smaxUrl:-…}`, `${tenantId:-…}`); a value set in
+Portainer's stack environment still takes precedence. SMAX user and password
+are never passed through CI and must stay in Portainer.
 
 The deployment pipeline commits the Compose update using its `CI_JOB_TOKEN`.
 In the deployment project's GitLab settings, enable **Allow Git push requests
