@@ -4,6 +4,9 @@ stages:
 update-image-and-deploy:
   stage: deploy
   image: alpine:3.21
+  # Only one deployment at a time: parallel era4s pipelines must not race on the
+  # Compose commit or on the Portainer redeploy.
+  resource_group: era4s-nas-stack
   rules:
     - if: '$CI_PIPELINE_SOURCE == "trigger" || $CI_PIPELINE_SOURCE == "web"'
   before_script:
@@ -27,6 +30,35 @@ update-image-and-deploy:
       SMAX_TENANT="${SMAX_TENANT:-}"
       echo "SMAX URL:    ${SMAX_URL:-not passed (compose default unchanged)}"
       echo "SMAX tenant: ${SMAX_TENANT:-not passed (compose default unchanged)}"
+
+      if [ -z "${PORTAINER_GITOPS_WEBHOOK:-}" ]; then
+        echo "PORTAINER_GITOPS_WEBHOOK is not configured" >&2
+        exit 1
+      fi
+      : "${DEPLOY_PUSH_USERNAME:?Set DEPLOY_PUSH_USERNAME as a protected CI/CD variable}"
+      : "${DEPLOY_PUSH_TOKEN:?Set DEPLOY_PUSH_TOKEN as a masked protected CI/CD variable}"
+
+      # Keep credentials out of the remote URL and .git/config.
+      ASKPASS="$(mktemp)"
+      trap 'rm -f "$ASKPASS"' EXIT
+      cat > "$ASKPASS" <<'SH'
+      #!/bin/sh
+      case "$1" in
+        *Username*) printf '%s\n' "$DEPLOY_PUSH_USERNAME" ;;
+        *Password*) printf '%s\n' "$DEPLOY_PUSH_TOKEN" ;;
+        *) exit 1 ;;
+      esac
+      SH
+      chmod 700 "$ASKPASS"
+      export GIT_ASKPASS="$ASKPASS"
+      export GIT_TERMINAL_PROMPT=0
+      git remote set-url origin "https://git:${DEPLOY_PUSH_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+
+      # The job checks out the commit the pipeline was created for. Another deploy may
+      # have pushed since then, so build the Compose update on the current branch tip;
+      # otherwise the push is rejected and Portainer would never see the new image.
+      git -c credential.helper= fetch origin "$CI_COMMIT_REF_NAME"
+      git checkout -B "$CI_COMMIT_REF_NAME" FETCH_HEAD
 
       export APP_IMAGE SMAX_URL SMAX_TENANT
       python3 - <<'PY'
@@ -53,14 +85,14 @@ update-image-and-deploy:
           if not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?", smax_url):
               raise SystemExit("Invalid SMAX_URL")
           text = replace_one(text, r"^      smaxUrl: .*$",
-                             f'      smaxUrl: "${{smaxUrl:-{smax_url}}}"', "smaxUrl")
+                             f'      smaxUrl: "${{smaxUrl:-${{SMAX_URL:-{smax_url}}}}}"', "smaxUrl")
 
       smax_tenant = os.environ.get("SMAX_TENANT", "")
       if smax_tenant:
           if not re.fullmatch(r"[A-Za-z0-9_-]+", smax_tenant):
               raise SystemExit("Invalid SMAX_TENANT")
           text = replace_one(text, r"^      tenantId: .*$",
-                             f'      tenantId: "${{tenantId:-{smax_tenant}}}"', "tenantId")
+                             f'      tenantId: "${{tenantId:-${{SMAX_TENANT:-{smax_tenant}}}}}"', "tenantId")
 
       path.write_text(text)
       PY
@@ -72,30 +104,20 @@ update-image-and-deploy:
         echo "Compose already references ${APP_IMAGE} and the passed SMAX settings; no commit needed."
       else
         git commit -m "Deploy era4s image ${APP_IMAGE##*:}"
-        : "${DEPLOY_PUSH_USERNAME:?Set DEPLOY_PUSH_USERNAME as a protected CI/CD variable}"
-        : "${DEPLOY_PUSH_TOKEN:?Set DEPLOY_PUSH_TOKEN as a masked protected CI/CD variable}"
-        echo $DEPLOY_PUSH_USERNAME
-        
-        # Keep credentials out of the remote URL and .git/config.
-        ASKPASS="$(mktemp)"
-        trap 'rm -f "$ASKPASS"' EXIT
-        cat > "$ASKPASS" <<'SH'
-      #!/bin/sh
-      case "$1" in
-        *Username*) printf '%s\n' "$DEPLOY_PUSH_USERNAME" ;;
-        *Password*) printf '%s\n' "$DEPLOY_PUSH_TOKEN" ;;
-        *) exit 1 ;;
-      esac
-      SH
-        chmod 700 "$ASKPASS"
-        export GIT_ASKPASS="$ASKPASS"
-        export GIT_TERMINAL_PROMPT=0
-        git remote set-url origin "https://git:${DEPLOY_PUSH_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
         git -c credential.helper= push origin "HEAD:${CI_COMMIT_REF_NAME}"
       fi
 
-      if [ -z "${PORTAINER_GITOPS_WEBHOOK:-}" ]; then
-        echo "PORTAINER_GITOPS_WEBHOOK is not configured" >&2
+      # Portainer must deploy exactly what is on the branch now.
+      git -c credential.helper= fetch origin "$CI_COMMIT_REF_NAME"
+      if ! git diff --quiet HEAD FETCH_HEAD -- compose/docker-compose.yml; then
+        echo "Remote Compose file differs from the deployed state; refusing to redeploy" >&2
         exit 1
       fi
-      curl --fail --silent --show-error --request POST "${PORTAINER_GITOPS_WEBHOOK}"
+
+      curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 5 \
+        --request POST "${PORTAINER_GITOPS_WEBHOOK}"
+      echo "Portainer redeploy requested; verifying that the stack really runs ${APP_IMAGE}"
+
+      # The webhook only queues the redeploy. Fail the job unless the NAS really runs
+      # the new image and it is healthy.
+      python3 scripts/verify-deployment.py

@@ -43,6 +43,18 @@ trigger token. The deployment pipeline only runs for `trigger` and `web`
 pipeline sources, so its own Git push does not recursively trigger another
 deployment.
 
+The pipeline verifies that the stack actually changed: after the webhook it
+polls the Portainer API until the `app` container runs the new image and is
+healthy, and fails otherwise. Set these CI/CD variables in this project:
+
+| Variable | Purpose |
+| --- | --- |
+| `PORTAINER_URL` | Portainer base URL reachable from the GitLab runner, e.g. `https://nas:9443` |
+| `PORTAINER_API_KEY` | Portainer access token (masked, protected); read access to the environment is enough |
+| `PORTAINER_ENDPOINT_ID` | Numeric ID of the Portainer environment running the stack (from the URL `#!/<id>/docker/...`) |
+| `PORTAINER_INSECURE_TLS` | Optional, `true` for a self-signed Portainer certificate |
+| `DEPLOY_VERIFY_TIMEOUT` | Optional, seconds to wait for a healthy container (default `600`) |
+
 Do not commit webhook URLs or tokens, and do not print them in CI logs.
 
 ## Stack environment
@@ -78,6 +90,10 @@ bind-mount source paths on the host.
 4. This pipeline commits the exact image reference to
    `compose/docker-compose.yml`.
 5. Only after the commit succeeds, it calls `PORTAINER_GITOPS_WEBHOOK`.
+6. It waits until Portainer runs the new image healthily; otherwise the job
+   fails. Deployments run one at a time (`resource_group`), and each commit
+   is built on the current branch tip so concurrent era4s pipelines cannot
+   reject each other's push.
 6. Portainer checks out the new repository commit, re-pulls the pinned image
    and redeploys the stack. The running image supplies the application's
    version metadata.
