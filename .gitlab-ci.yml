@@ -24,15 +24,18 @@ update-image-and-deploy:
       export APP_IMAGE
       python3 - <<'PY'
       import os
+      import re
       from pathlib import Path
 
       path = Path("compose/docker-compose.yml")
       text = path.read_text()
-      old_image = "    image: docker.io/michaelbaumanns/era4s:latest-amd64"
+      # Match the era4s image line regardless of its current tag, so repeated deploys work.
+      pattern = re.compile(r"^    image: docker\.io/michaelbaumanns/era4s:[A-Za-z0-9._-]+$", re.M)
+      count = len(pattern.findall(text))
+      if count != 1:
+          raise SystemExit(f"Expected exactly one era4s image line, found {count}; refusing unsafe update")
       new_image = "    image: " + os.environ["APP_IMAGE"]
-      if text.count(old_image) != 1:
-          raise SystemExit("Expected compose image placeholder exactly once; refusing unsafe update")
-      path.write_text(text.replace(old_image, new_image))
+      path.write_text(pattern.sub(lambda _: new_image, text, count=1))
       PY
 
       git config user.name "era4s deployment bot"
