@@ -37,9 +37,11 @@ services:
       LOG_ERRORS_FOLDER: error
       LOG_COMBINED_FOLDER: all
       REDIS_URL: ${REDIS_URL:-}
-      smaxUrl: "${smaxUrl:-https://development.smax-hosting.de}"
-      tenantId: "${tenantId:-339943657}"
-      # SMAX login: the app reads user/password; in Portainer either these or SMAX_USER/SMAX_PASSWORD can be set.
+      # SMAX connection: the app reads smaxUrl/tenantId/user/password; in Portainer either these or
+      # SMAX_URL/SMAX_TENANT/SMAX_USER/SMAX_PASSWORD can be set. URL and tenant fall back to the values of the
+      # era4s pipeline (written by the deployment pipeline).
+      smaxUrl: "${smaxUrl:-${SMAX_URL:-https://development.smax-hosting.de}}"
+      tenantId: "${tenantId:-${SMAX_TENANT:-339943657}}"
       user: ${user:-${SMAX_USER:-}}
       password: ${password:-${SMAX_PASSWORD:-}}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
