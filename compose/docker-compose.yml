@@ -14,7 +14,7 @@ services:
     restart: "no"
 
   app:
-    image: docker.io/michaelbaumanns/era4s:26.12.02-22.59-chromium156.0.8078.114-amd64_b42315916b8755abc58bd15bbb0ad37a20a9d8fa
+    image: docker.io/michaelbaumanns/era4s:26.12.02-23.45-chromium156.0.8078.114-amd64_05de1378a8384fa0ebc73fc92faa68dccaaf2189
     pull_policy: always
     restart: unless-stopped
     depends_on:
